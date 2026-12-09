@@ -144,22 +144,22 @@ function PulseWorksApp() {
     } finally {
       setLoading(false);
     }
+  }
 
-    async function summarizeTask() {
-      if (!form.description.trim()) {
-        setError("Enter a task description before generating an AI summary.");
-        return;
-      }
-      setSummaryLoading(true);
-      setError("");
-      try {
-        const { data } = await axios.post("/api/ai/summarize", { description: form.description }, { withCredentials: true });
-        setSummary(data.summary);
-      } catch (requestError) {
-        setError(requestError.response?.data?.message || "AI summarization failed.");
-      } finally {
-        setSummaryLoading(false);
-      }
+  async function summarizeTask() {
+    if (!form.description.trim()) {
+      setError("Enter a task description before generating an AI summary.");
+      return;
+    }
+    setSummaryLoading(true);
+    setError("");
+    try {
+      const { data } = await axios.post("/api/ai/summarize", { description: form.description }, { withCredentials: true });
+      setSummary(data.summary);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "AI summarization failed.");
+    } finally {
+      setSummaryLoading(false);
     }
   }
 
@@ -230,6 +230,13 @@ function PulseWorksApp() {
     return matchesStatus && matchesSearch;
   });
 
+  const systemStatus = error ? "Attention" : user ? "Operational" : "Authentication";
+  const bannerMessage = systemStatus === "Operational"
+    ? "PulseWorks-AI is online and your workspace is up to date."
+    : systemStatus === "Attention"
+      ? "PulseWorks-AI needs attention: review the message below."
+      : "PulseWorks-AI is ready for secure sign-in.";
+
   if (!authChecked) {
     return <main className="auth-page"><div className="state-message">Loading your workspace…</div></main>;
   }
@@ -288,6 +295,9 @@ function PulseWorksApp() {
         </header>
 
         <div className="content dashboard-content" id="overview">
+          <section className={`alert ${systemStatus === "Operational" ? "success-alert" : "error-alert"}`} role="status">
+            <strong>{systemStatus}</strong> · {bannerMessage} · {now.toLocaleString()}
+          </section>
           <div className="dashboard-heading">
             <div><p className="eyebrow">{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).toUpperCase()}</p><h1>Good to see you, {user.name.split(" ")[0]}.</h1><p>Here’s what’s happening with your work today.</p></div>
             <button className="submit-button new-task-button" type="button" onClick={() => { resetForm(); setShowTaskForm(true); }}>＋ New task</button>
@@ -336,7 +346,7 @@ function PulseWorksApp() {
                 <div className="field"><label htmlFor="assignee">Assigned to <span className="optional">Optional</span></label><input id="assignee" name="assignee" value={form.assignee} onChange={setField} maxLength="80" placeholder="Teammate name" /></div>
                 <div className="field"><label htmlFor="priority">Priority</label><div className="select-wrap"><select id="priority" name="priority" value={form.priority} onChange={setField}><option>Low</option><option>Medium</option><option>High</option></select></div></div>
                 <div className="field"><label htmlFor="dueDate">Due date <span className="required">*</span></label><input id="dueDate" name="dueDate" type="date" value={form.dueDate} onChange={setField} required /></div>
-                <div className="field"><label htmlFor="status">Status</label><div className="select-wrap"><select id="status" name="status" value={form.status} onChange={setField}><option>Pending</option><option>In Progress</option><option>Completed</option></select></div></div>
+                <div className="field"><label htmlFor="status">Status</label><div className="select-wrap"><select id="status" name="status" value={form.status} onChange={setField}><option>Pending</option><option>In Progress</option><option>In Review</option><option>Completed</option></select></div></div>
               </div>
               <div className="field image-field">
                 <label htmlFor="task-image">Image attachment <span className="optional">Optional · up to 5 MB</span></label>
