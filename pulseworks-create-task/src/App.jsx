@@ -1,4 +1,7 @@
 import React, { useEffect, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from "react-router-dom";
+import axios from "axios";
+import { io } from "socket.io-client";
 
 const emptyTask = {
   title: "",
@@ -19,10 +22,11 @@ async function request(path, options = {}) {
   return data;
 }
 
-function App() {
+function PulseWorksApp() {
+  const location = useLocation();
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [authMode, setAuthMode] = useState("login");
+  const [authMode, setAuthMode] = useState(location.pathname === "/register" ? "register" : "login");
   const [tasks, setTasks] = useState([]);
   const [form, setForm] = useState(emptyTask);
   const [image, setImage] = useState(null);
@@ -35,6 +39,9 @@ function App() {
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All tasks");
+  const [activities, setActivities] = useState([]);
+  const [summary, setSummary] = useState("");
+  const [summaryLoading, setSummaryLoading] = useState(false);
 
   useEffect(() => {
     request("/api/auth/me")
@@ -52,6 +59,18 @@ function App() {
       .then(({ tasks: savedTasks }) => setTasks(savedTasks))
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false));
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    axios.get("/api/activity", { withCredentials: true })
+      .then(({ data }) => setActivities(data.activities || []))
+      .catch(() => {});
+    const socket = io(window.location.origin, { withCredentials: true });
+    socket.on("notification", (activity) => {
+      setActivities((current) => [activity, ...current.filter((item) => item._id !== activity._id)].slice(0, 30));
+    });
+    return () => socket.disconnect();
   }, [user]);
 
   useEffect(() => {
@@ -124,6 +143,23 @@ function App() {
       setError(requestError.message);
     } finally {
       setLoading(false);
+    }
+
+    async function summarizeTask() {
+      if (!form.description.trim()) {
+        setError("Enter a task description before generating an AI summary.");
+        return;
+      }
+      setSummaryLoading(true);
+      setError("");
+      try {
+        const { data } = await axios.post("/api/ai/summarize", { description: form.description }, { withCredentials: true });
+        setSummary(data.summary);
+      } catch (requestError) {
+        setError(requestError.response?.data?.message || "AI summarization failed.");
+      } finally {
+        setSummaryLoading(false);
+      }
     }
   }
 
@@ -267,6 +303,15 @@ function App() {
             <article className="stat-card"><div className="stat-label">Overdue<span className="stat-icon stat-icon-red">!</span></div><strong>{overdueCount}</strong><p>Past due and not completed</p></article>
           </section>
 
+          <section className="task-form" aria-label="Notifications and activity">
+            <div className="section-heading"><span className="section-number">LIVE</span><div><h2>Activity feed</h2><p>Recent authorized workspace updates</p></div></div>
+            {activities.length === 0 ? <p className="field-hint">No recent activity.</p> : activities.slice(0, 8).map((activity) => (
+              <article className="task-card" key={activity._id}>
+                <div className="task-info"><h3>{activity.message}</h3><p className="task-meta">{activity.type} · {new Date(activity.createdAt).toLocaleString()}</p></div>
+              </article>
+            ))}
+          </section>
+
           {showTaskForm && <form id="task-form" className="task-form" onSubmit={submitTask}>
             <div className="form-section">
               <div className="section-heading"><span className="section-number">01</span><div><h2>{editingId ? "Update task" : "Create a task"}</h2><p>Add the details your team needs.</p></div></div>
@@ -278,6 +323,10 @@ function App() {
                 <label htmlFor="description">Description <span className="optional">Optional</span></label>
                 <textarea id="description" name="description" rows="4" value={form.description} onChange={setField} maxLength="2000" placeholder="Add context, links, or details your teammate might need..." />
                 <div className="field-hint">A clear description helps everyone stay on the same page.</div>
+                <button className="cancel-button" type="button" onClick={summarizeTask} disabled={summaryLoading}>
+                  {summaryLoading ? "Generating summary…" : "Generate AI summary"}
+                </button>
+                {summary && <div className="alert success-alert"><strong>AI summary:</strong> {summary}</div>}
               </div>
             </div>
 
@@ -332,4 +381,34 @@ function App() {
   );
 }
 
-export default App;
+function LandingPage() {
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <a className="brand auth-brand" href="/" aria-label="PulseWorks home"><span className="brand-mark">P</span><span>pulseworks</span></a>
+        <p className="eyebrow">AI-POWERED TEAMWORK</p>
+        <h1>Plan clearly. Move faster.</h1>
+        <p className="auth-subtitle">PulseWorks brings users, teams, projects, tasks, and real-time activity into one secure workspace.</p>
+        <div className="form-buttons">
+          <Link className="submit-button" to="/login">Sign in</Link>
+          <Link className="cancel-button" to="/register">Create account</Link>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<PulseWorksApp />} />
+        <Route path="/register" element={<PulseWorksApp />} />
+        <Route path="/dashboard" element={<PulseWorksApp />} />
+        <Route path="/tasks" element={<PulseWorksApp />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}

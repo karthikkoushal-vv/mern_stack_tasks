@@ -7,8 +7,9 @@ export async function requireAuth(req, res, next) {
 
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(payload.sub).select("_id name email");
+    const user = await User.findById(payload.sub).select("_id name email role active profileImage");
     if (!user) return res.status(401).json({ message: "Not authenticated." });
+    if (!user.active) return res.status(403).json({ message: "This account is inactive." });
     req.user = user;
     return next();
   } catch (error) {

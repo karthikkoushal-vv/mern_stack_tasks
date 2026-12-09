@@ -3,6 +3,9 @@ import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { Task } from "../models/Task.js";
 import { requireAuth } from "../middleware/auth.js";
+import { authorize } from "../middleware/authorize.js";
+import { Activity } from "../models/Activity.js";
+import mongoose from "mongoose";
 
 export const taskRouter = Router();
 const upload = multer({
@@ -32,7 +35,7 @@ function validateTask(body) {
     return "Choose a valid due date.";
   }
   if (!["Low", "Medium", "High"].includes(body.priority)) return "Choose a valid priority.";
-  if (!["Pending", "In Progress", "Completed"].includes(body.status)) return "Choose a valid status.";
+  if (!["Pending", "In Progress", "In Review", "Completed"].includes(body.status)) return "Choose a valid status.";
   return null;
 }
 
@@ -78,14 +81,19 @@ function taskResponse(task) {
 
 taskRouter.get("/", async (req, res, next) => {
   try {
-    const tasks = await Task.find({ owner: req.user._id }).sort({ createdAt: -1 }).limit(200);
+    const filter = req.user.role === "Employee"
+      ? { assigneeId: req.user._id }
+      : req.user.role === "Manager"
+        ? { $or: [{ owner: req.user._id }, { assigneeId: req.user._id }] }
+        : {};
+    const tasks = await Task.find(filter).populate("assigneeId team project owner", "name email role").sort({ createdAt: -1 }).limit(200);
     return res.json({ tasks });
   } catch (error) {
     return next(error);
   }
 });
 
-taskRouter.post("/", upload.single("image"), async (req, res, next) => {
+taskRouter.post("/", authorize("Admin", "Manager"), upload.single("image"), async (req, res, next) => {
   let uploadedImage;
   try {
     const validationError = validateTask(req.body);
@@ -99,8 +107,15 @@ taskRouter.post("/", upload.single("image"), async (req, res, next) => {
       assignee: req.body.assignee?.trim() || "",
       dueDate: new Date(`${req.body.dueDate}T00:00:00.000Z`),
       owner: req.user._id,
+      assigneeId: mongoose.isValidObjectId(req.body.assigneeId) ? req.body.assigneeId : null,
+      team: mongoose.isValidObjectId(req.body.team) ? req.body.team : null,
+      project: mongoose.isValidObjectId(req.body.project) ? req.body.project : null,
       image: uploadedImage || undefined,
     });
+    if (task.assigneeId) {
+      const activity = await Activity.create({ type: "task", message: `Task "${task.title}" was assigned to you`, performedBy: req.user._id, recipients: [task.assigneeId], targetUser: task.assigneeId });
+      req.app.locals.io.to(`user:${task.assigneeId}`).emit("notification", activity);
+    }
     return res.status(201).json({ task: taskResponse(task) });
   } catch (error) {
     if (uploadedImage) await removeCloudinaryImage(uploadedImage.publicId).catch((cleanupError) => console.error("Cloudinary cleanup failed:", cleanupError));
@@ -114,7 +129,9 @@ taskRouter.put("/:id", upload.single("image"), async (req, res, next) => {
     const validationError = validateTask(req.body);
     if (validationError) return res.status(400).json({ message: validationError });
 
-    const task = await Task.findOne({ _id: req.params.id, owner: req.user._id });
+    const canManage = req.user.role === "Admin" || req.user.role === "Manager";
+    const filter = canManage ? { _id: req.params.id } : { _id: req.params.id, assigneeId: req.user._id };
+    const task = await Task.findOne(filter);
     if (!task) return res.status(404).json({ message: "Task not found." });
 
     const previousImageId = task.image?.publicId;
@@ -124,6 +141,9 @@ taskRouter.put("/:id", upload.single("image"), async (req, res, next) => {
     task.assignee = req.body.assignee?.trim() || "";
     task.priority = req.body.priority;
     task.status = req.body.status;
+    if (mongoose.isValidObjectId(req.body.assigneeId)) task.assigneeId = req.body.assigneeId;
+    if (mongoose.isValidObjectId(req.body.team)) task.team = req.body.team;
+    if (mongoose.isValidObjectId(req.body.project)) task.project = req.body.project;
     task.dueDate = new Date(`${req.body.dueDate}T00:00:00.000Z`);
     if (uploadedImage) task.image = uploadedImage;
     else if (req.body.removeImage === "true") task.image = { url: "", publicId: "" };
@@ -139,7 +159,7 @@ taskRouter.put("/:id", upload.single("image"), async (req, res, next) => {
   }
 });
 
-taskRouter.delete("/:id", async (req, res, next) => {
+taskRouter.delete("/:id", authorize("Admin"), async (req, res, next) => {
   try {
     const task = await Task.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
     if (!task) return res.status(404).json({ message: "Task not found." });
@@ -150,4 +170,21 @@ taskRouter.delete("/:id", async (req, res, next) => {
   } catch (error) {
     return next(error);
   }
+});
+
+taskRouter.post("/:id/comments", async (req, res, next) => {
+  try {
+    const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
+    if (!text || text.length > 1000) return res.status(400).json({ message: "Comment must be between 1 and 1000 characters." });
+    const task = await Task.findById(req.params.id);
+    if (!task) return res.status(404).json({ message: "Task not found." });
+    const allowed = req.user.role === "Admin" || req.user.role === "Manager" || task.assigneeId?.toString() === req.user._id.toString();
+    if (!allowed) return res.status(403).json({ message: "Forbidden." });
+    task.comments.push({ user: req.user._id, text });
+    await task.save();
+    const recipients = task.assigneeId ? [task.assigneeId] : [];
+    const activity = await Activity.create({ type: "comment", message: `${req.user.name} commented on "${task.title}"`, performedBy: req.user._id, recipients, targetUser: task.assigneeId || null });
+    recipients.forEach((id) => req.app.locals.io.to(`user:${id}`).emit("notification", activity));
+    return res.status(201).json({ comment: task.comments.at(-1) });
+  } catch (error) { return next(error); }
 });

@@ -27,7 +27,7 @@ function setSessionCookie(res, userId) {
 }
 
 function publicUser(user) {
-  return { id: user._id, name: user.name, email: user.email };
+  return { id: user._id, name: user.name, email: user.email, role: user.role, active: user.active, profileImage: user.profileImage };
 }
 
 function validPassword(password) {
@@ -57,7 +57,8 @@ authRouter.post("/register", authLimiter, async (req, res, next) => {
       return res.status(409).json({ message: "An account with this email already exists." });
     }
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await User.create({ name: name.trim(), email: normalizedEmail, passwordHash });
+    const role = (await User.countDocuments()) === 0 ? "Admin" : "Employee";
+    const user = await User.create({ name: name.trim(), email: normalizedEmail, passwordHash, role });
     setSessionCookie(res, user._id);
     return res.status(201).json({ user: publicUser(user) });
   } catch (error) {
@@ -75,6 +76,7 @@ authRouter.post("/login", authLimiter, async (req, res, next) => {
     if (!user || !(await user.verifyPassword(password))) {
       return res.status(401).json({ message: "Email or password is incorrect." });
     }
+    if (!user.active) return res.status(403).json({ message: "This account is inactive." });
     setSessionCookie(res, user._id);
     return res.json({ user: publicUser(user) });
   } catch (error) {
