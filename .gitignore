@@ -1,6 +1,9 @@
 node_modules/
 dist/
+frontend/dist/
 .env
 .env.*
 !.env.example
+backend/.env
+backend/logs/
 *.log
