@@ -49,3 +49,16 @@ npm --prefix backend install && npm --prefix backend start
 ```
 
 The backend automatically serves `frontend/dist` and handles `/api` and `/socket.io` on `PORT` (`http://localhost:4000`).
+
+### Render Deployment
+
+The repository includes `render.yaml` for a single web service that builds the React frontend and serves it from the Express backend.
+
+Before deploying:
+
+1. Create a hosted MongoDB database (for example, MongoDB Atlas).
+2. Set `MONGODB_URI` in Render to the hosted Atlas connection string.
+3. Set `NODE_ENV=production` and a random `JWT_SECRET` of at least 32 characters.
+4. Optionally set `CLIENT_ORIGIN` to the public frontend origin. When the frontend and backend share the same Render URL, this variable can be left blank.
+
+Do not use `mongodb://127.0.0.1:27017/pulseworks` on Render because `127.0.0.1` refers to the Render instance itself, not a local database.
