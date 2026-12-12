@@ -11,7 +11,7 @@ export function getActiveSocketId() {
 }
 
 export const apiClient = axios.create({
-  baseURL: "/api",
+  baseURL: import.meta.env.VITE_API ? `${import.meta.env.VITE_API}/api` : "/api",
   withCredentials: true,
 });
 
