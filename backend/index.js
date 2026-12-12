@@ -125,12 +125,23 @@ async function normalizeLegacyUsers() {
   ]);
 }
 
-await mongoose.connect(process.env.MONGODB_URI);
-await normalizeLegacyUsers();
-await verifyCloudinaryConnection();
-httpServer.listen(port, () => {
-  logger.info(`PulseWorks API listening on http://localhost:${port}`, {
-    env: process.env.NODE_ENV || "development",
-    logLevel: logger.level,
+try {
+  await mongoose.connect(process.env.MONGODB_URI, {
+    serverSelectionTimeoutMS: 15000,
   });
-});
+  await normalizeLegacyUsers();
+  await verifyCloudinaryConnection();
+  httpServer.listen(port, () => {
+    logger.info(`PulseWorks API listening on http://localhost:${port}`, {
+      env: process.env.NODE_ENV || "development",
+      logLevel: logger.level,
+    });
+  });
+} catch (error) {
+  logger.error("PulseWorks API could not start.", {
+    mongoUriConfigured: Boolean(process.env.MONGODB_URI),
+    mongoUriUsesAtlas: process.env.MONGODB_URI?.includes("mongodb+srv://") === true,
+    error: sanitizeLogInput(error),
+  });
+  process.exitCode = 1;
+}

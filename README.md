@@ -57,7 +57,7 @@ The repository includes `render.yaml` for a single web service that builds the R
 Before deploying:
 
 1. Create a hosted MongoDB database (for example, MongoDB Atlas).
-2. Set `MONGODB_URI` in Render to the hosted Atlas connection string.
+2. Set `MONGODB_URI` in Render to the hosted Atlas connection string. Use the database name, for example `mongodb+srv://USER:URL_ENCODED_PASSWORD@CLUSTER.mongodb.net/pulseworks`. Replace any Atlas password reserved characters with URL-encoded values and do not leave placeholder `< >` characters in the URI.
 3. Set `NODE_ENV=production` and a random `JWT_SECRET` of at least 32 characters.
 4. Optionally set `CLIENT_ORIGIN` to the public frontend origin. When the frontend and backend share the same Render URL, this variable can be left blank.
 
